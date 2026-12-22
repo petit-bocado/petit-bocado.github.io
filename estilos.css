@@ -1,0 +1,10 @@
+:root { --fondo: #FFF9F4; --texto: #3A2E2A; --suave: #5E4F48; --principal: #B24E30; --tarjeta: #FFFFFF; --borde: #F1E6DE; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fondo); color: var(--texto); font-family: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6; }
+main { max-width: 680px; margin: 0 auto; padding: 48px 22px; }
+.marca { color: var(--principal); font-weight: 800; letter-spacing: .02em; text-decoration: none; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 12px 0 8px; }
+p { color: var(--suave); }
+.tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 20px; padding: 20px 22px; margin-top: 24px; }
+a { color: var(--principal); }
+footer { margin-top: 40px; font-size: .9rem; color: var(--suave); }
