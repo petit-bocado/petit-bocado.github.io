@@ -1,4 +1,4 @@
-// Panel de administración del contenido (recetas y alimentos). Ver admin/README.md.
+// Panel de administración del contenido (recetas, alimentos y guías). Ver admin/README.md.
 // Todo el texto se pinta como texto, nunca como HTML. Los permisos los comprueba Supabase; aquí solo se
 // esconden los botones que no tocan.
 // Dentro de un marco de otra web no se abre, para que nadie pueda poner botones falsos encima.
@@ -34,6 +34,17 @@ const CAMPOS = {
     { id: 'conservacion', texto: 'Conservación', nota: 'Con «Congelable» exacto, la app enseña el botón de congelar.' },
     { id: 'ingredientes', texto: 'Ingredientes (uno por línea)', tipo: 'lineas', seguridad: true },
     { id: 'pasos', texto: 'Pasos (uno por línea)', tipo: 'lineas' },
+    { id: 'foto', texto: 'Foto', tipo: 'foto', opcional: true },
+    { id: 'fotoOrigen', texto: 'De quién es la foto', opcional: true, nota: 'Quién la hizo o el enlace de donde sale. Hace falta permiso para usarla. Es público: no pongas datos privados.' },
+  ],
+  guia: [
+    { id: 'nombre', texto: 'Título' },
+    { id: 'resumen', texto: 'Resumen', tipo: 'largo' },
+    { id: 'urgente', texto: 'Primeros auxilios', tipo: 'si', seguridad: true, nota: 'Va la primera, lleva el botón de llamar al 112 y se enlaza desde los avisos de atragantamiento.' },
+    { id: 'texto', texto: 'Texto', tipo: 'texto', seguridad: true, nota: 'Título: «## ». Subtítulo: «### ». Lista: «- ». Pasos: «1. ». Aviso: «> ». Negrita: **así**.' },
+    { id: 'fuentes', texto: 'Fuentes (una por línea)', tipo: 'lineas', nota: 'Así: Nombre | https://dirección' },
+    { id: 'foto', texto: 'Foto', tipo: 'foto', opcional: true },
+    { id: 'fotoOrigen', texto: 'De quién es la foto', opcional: true, nota: 'Quién la hizo o el enlace de donde sale. Hace falta permiso para usarla. Es público: no pongas datos privados.' },
   ],
   alimento: [
     { id: 'nombre', texto: 'Nombre', seguridad: true, nota: 'El diario y las recetas lo reconocen por el nombre: si lo cambias, revisa también sus recetas.' },
@@ -44,8 +55,20 @@ const CAMPOS = {
     { id: 'aviso', texto: 'Aviso de seguridad (opcional)', tipo: 'largo', opcional: true, seguridad: true },
     { id: 'blw', texto: 'En trozos (BLW)', tipo: 'largo', seguridad: true },
     { id: 'triturado', texto: 'Triturado', tipo: 'largo', seguridad: true },
+    { id: 'foto', texto: 'Foto', tipo: 'foto', opcional: true },
+    { id: 'fotoOrigen', texto: 'De quién es la foto', opcional: true, nota: 'Quién la hizo o el enlace de donde sale. Hace falta permiso para usarla. Es público: no pongas datos privados.' },
   ],
 };
+
+const TIPOS = {
+  receta: { pestana: 'Recetas', nueva: 'Nueva receta' },
+  alimento: { pestana: 'Alimentos', nueva: 'Nuevo alimento' },
+  guia: { pestana: 'Guías', nueva: 'Nueva guía' },
+};
+// Fotos elegidas que todavía no se han subido: ruta → { blob, url }.
+const fotosNuevas = new Map();
+const urlFoto = (ruta) => fotosNuevas.get(ruta)?.url ?? `${window.CONFIG.url}/storage/v1/object/public/fotos/${ruta}`;
+const sinNota = (t) => t.replace(/ \((uno|una|opcional).*/, '');
 
 const app = document.getElementById('app');
 const dialogo = document.getElementById('dialogo');
@@ -86,6 +109,8 @@ function mensaje(error) {
   if (/rate limit/i.test(m)) return 'Demasiados intentos. Espera un poco.';
   if (/fetch|network/i.test(m)) return 'No hay conexión con Supabase. Inténtalo de nuevo.';
   if (/JWT/i.test(m)) return 'La sesión ha caducado. Vuelve a entrar.';
+  if (/row-level security|unauthorized/i.test(m)) return 'No tienes permiso para subir fotos.';
+  if (/bucket not found/i.test(m)) return 'Falta aplicar la última versión de supabase/contenido.sql en Supabase.';
   if (/does not exist|schema cache/i.test(m)) return 'Falta aplicar supabase/contenido.sql en Supabase.';
   return m;
 }
@@ -160,6 +185,7 @@ const mostrar = (campo, valor) => {
   if (valor == null || valor === '') return '—';
   return String(campo.opciones?.[valor] ?? valor);
 };
+const celda = (c, valor) => h('td', {}, c.tipo === 'foto' && valor ? h('img', { className: 'mini', src: urlFoto(valor), alt: 'Foto' }) : c.tipo === 'foto' ? 'La de la app, si hay' : mostrar(c, valor));
 const cambiosEntre = (tipo, antes, ahora) => CAMPOS[tipo].filter((c) => mostrar(c, antes?.[c.id]) !== mostrar(c, ahora[c.id]));
 
 function tablaCambios(tipo, antes, ahora, campos = cambiosEntre(tipo, antes, ahora)) {
@@ -167,7 +193,7 @@ function tablaCambios(tipo, antes, ahora, campos = cambiosEntre(tipo, antes, aho
   return h('table', { className: 'cambios' },
     h('thead', {}, h('tr', {}, ['Campo', 'Publicado', 'Propuesto'].map((t) => h('th', {}, t)))),
     h('tbody', {}, campos.map((c) => h('tr', { className: c.seguridad ? 'seguridad' : '' },
-      h('th', {}, c.texto.replace(/ \((uno|opcional).*/, '')), h('td', {}, mostrar(c, antes[c.id])), h('td', {}, mostrar(c, ahora[c.id]))))));
+      h('th', {}, sinNota(c.texto)), celda(c, antes[c.id]), celda(c, ahora[c.id])))));
 }
 
 // --- Entrada ------------------------------------------------------------------------------------------
@@ -348,7 +374,7 @@ function pintar() {
   filtro.value = s.filtro;
   const lateral = h('aside', { className: 'lateral pila' },
     h('input', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', value: s.busca, oninput: (ev) => { s.busca = ev.target.value; pintarLista(ul); } }),
-    filtro, esAdmin() && boton(s.tipo === 'receta' ? 'Nueva receta' : 'Nuevo alimento', async () => {
+    filtro, esAdmin() && boton(TIPOS[s.tipo].nueva, async () => {
       if (!(await puedeDejarlo())) return;
       s.elegido = null;
       editar({});
@@ -356,7 +382,7 @@ function pintar() {
   pintarLista(ul);
   app.replaceChildren(
     h('header', { className: 'cabecera' }, h('span', { className: 'marca' }, 'Petit Bocado'),
-      h('nav', { className: 'fila' }, pestana('receta', 'Recetas'), pestana('alimento', 'Alimentos')),
+      h('nav', { className: 'fila' }, Object.entries(TIPOS).map(([k, t]) => pestana(k, t.pestana))),
       h('div', { className: 'fin' }, h('button', { type: 'button', className: 'enlace', onclick: async () => { if (await puedeDejarlo()) { s.edicion = null; hacer(actualizar, 'Actualizado'); } } }, 'Actualizar'),
         h('span', { className: 'nota' }, `${s.yo.nombre} · ${esAdmin() ? 'Administración' : 'Nutricionista'}`),
         h('button', { type: 'button', className: 'enlace', onclick: salir }, 'Salir'))),
@@ -394,7 +420,7 @@ function ficha(i) {
     }, 'principal'));
   }
   if (v.estado === 'en_revision') acciones.push(boton('Rechazar', () => conMotivo('contenido_rechazar', { titulo: `Rechazar «${datos.nombre}»`, aceptar: 'Rechazar' }, 'Rechazado'), 'peligro'));
-  if (esAdmin() && i.tipo === 'receta' && i.publicada && !i.abierta) {
+  if (esAdmin() && i.tipo !== 'alimento' && i.publicada && !i.abierta) {
     acciones.push(boton('Retirar', () => conMotivo('contenido_retirar', {
       titulo: `Retirar «${datos.nombre}»`, aceptar: 'Retirar', cuerpo: h('p', {}, 'Deja de estar publicada. No se borra: se puede corregir y volver a publicar.'),
     }, 'Retirada'), 'peligro'));
@@ -417,7 +443,7 @@ function ficha(i) {
       h('div', { className: 'fila' }, acciones),
       i.abierta && i.publicada && h('section', { className: 'tarjeta pila' }, h('h2', {}, 'Qué cambia respecto a lo publicado'), tablaCambios(i.tipo, i.publicada.datos, i.abierta.datos)),
       h('section', { className: 'tarjeta pila' }, h('h2', {}, 'Contenido'),
-        h('table', { className: 'cambios' }, h('tbody', {}, CAMPOS[i.tipo].map((c) => h('tr', {}, h('th', {}, c.texto.replace(/ \((uno|opcional).*/, '')), h('td', {}, mostrar(c, datos[c.id]))))))),
+        h('table', { className: 'cambios' }, h('tbody', {}, CAMPOS[i.tipo].map((c) => h('tr', {}, h('th', {}, sinNota(c.texto)), celda(c, datos[c.id])))))),
       h('section', { className: 'tarjeta pila' }, h('h2', {}, 'Historial'), historial)),
     h('aside', { className: 'movil' }, h('p', { className: 'nota' }, 'Vista previa en el móvil'), vistaPrevia(i.tipo, i.id, datos)));
 }
@@ -437,9 +463,35 @@ async function publicar(i, llamar) {
   if (respuesta !== null) await llamar('contenido_publicar', {}, 'Publicado');
 }
 
+// La misma versión sencilla que entiende la app (src/markdown.tsx).
+function markdown(texto) {
+  const enLinea = (t) => t.split(/(\*\*[^*]+\*\*)/).map((x) => (/^\*\*.+\*\*$/.test(x) ? h('strong', {}, x.slice(2, -2)) : x));
+  return texto.split('\n').map((x) => x.trim()).filter(Boolean).map((t) => {
+    if (t.startsWith('> ')) return h('p', { className: 'aviso' }, enLinea(t.slice(2)));
+    if (t.startsWith('### ')) return h('h3', {}, t.slice(4));
+    if (t.startsWith('## ')) return h('h2', {}, t.slice(3));
+    const paso = t.match(/^(\d+)\. (.+)/);
+    if (paso) return h('div', { className: 'paso' }, h('span', { className: 'num' }, paso[1]), h('p', {}, enLinea(paso[2])));
+    if (t.startsWith('- ')) return h('div', { className: 'paso' }, '•', h('p', {}, enLinea(t.slice(2))));
+    return h('p', {}, enLinea(t));
+  });
+}
+
 function vistaPrevia(tipo, id, d) {
   const sinFoto = () => h('div', { className: 'foto' }, 'Sin foto');
-  const imagen = id ? h('img', { className: 'foto', src: `fotos/${tipo}/${id}.jpg`, alt: '', onerror: (ev) => ev.target.replaceWith(sinFoto()) }) : sinFoto();
+  // La subida desde el panel o, si no hay, la que lleva la app. Las guías no llevan ninguna.
+  const ruta = d.foto ? urlFoto(d.foto) : id && tipo !== 'guia' ? `fotos/${tipo}/${id}.jpg` : null;
+  const imagen = ruta ? h('img', { className: 'foto', src: ruta, alt: '', onerror: (ev) => ev.target.replaceWith(sinFoto()) }) : tipo === 'guia' ? null : sinFoto();
+  if (tipo === 'guia') {
+    return h('div', { className: 'pantalla', tabIndex: 0 }, h('div', { className: 'hoja alta' }, h('h1', {}, d.nombre || 'Título'),
+      d.urgente ? h('p', { className: 'llamar' }, 'Llamar al 112') : h('p', {}, d.resumen || '…'), imagen,
+      h('div', { className: 'forma pila' }, markdown(d.texto ?? '')),
+      h('p', { className: 'nota' }, 'Información orientativa: no sustituye el consejo de tu pediatra.'),
+      h('p', { className: 'nota' }, 'Fuentes'), (d.fuentes ?? []).map((f) => {
+        const [nombre, url] = f.split(' | ');
+        return h('p', {}, /^https:\/\//.test(url ?? '') ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, nombre) : `${f} (falta la dirección)`);
+      })));
+  }
   const lista = (x) => x ?? [];
   if (tipo === 'alimento') {
     return h('div', { className: 'pantalla', tabIndex: 0 }, imagen, h('div', { className: 'hoja alta' },
@@ -474,7 +526,61 @@ async function puedeDejarlo() {
 }
 window.addEventListener('beforeunload', (ev) => { if (hayCambios()) ev.preventDefault(); });
 
+// Reduce la foto en el propio navegador. Al volver a dibujarla se pierden los datos ocultos (lugar, móvil…).
+async function prepararFoto(archivo) {
+  let imagen;
+  try {
+    imagen = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+  } catch {
+    throw new Error('No se puede abrir esa foto. Prueba con un JPG o PNG.');
+  }
+  const escala = Math.min(1, 1200 / Math.max(imagen.width, imagen.height));
+  const lienzo = h('canvas', { width: Math.round(imagen.width * escala), height: Math.round(imagen.height * escala) });
+  const ctx = lienzo.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+  ctx.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+  const blob = await new Promise((r) => lienzo.toBlob(r, 'image/jpeg', 0.82));
+  if (!blob || blob.size > 1048576) throw new Error('La foto pesa demasiado. Prueba con otra.');
+  return blob;
+}
+function controlFoto(d, cambia) {
+  const quitar = boton('Quitar la foto subida', () => { delete d.foto; delete d.fotoOrigen; document.getElementById('campo-fotoOrigen').value = ''; poner(); });
+  const poner = () => { quitar.hidden = !d.foto; cambia(); };
+  quitar.hidden = !d.foto;
+  const archivo = h('input', {
+    type: 'file', accept: 'image/jpeg,image/png,image/webp',
+    onchange: async () => {
+      const [f] = archivo.files;
+      if (!f) return;
+      await hacer(async () => {
+        const blob = await prepararFoto(f);
+        const ruta = `pendiente/${crypto.randomUUID()}`;
+        fotosNuevas.set(ruta, { blob, url: URL.createObjectURL(blob) });
+        d.foto = ruta;
+        // Es otra foto: hay que volver a decir de quién es.
+        delete d.fotoOrigen;
+        document.getElementById('campo-fotoOrigen').value = '';
+        poner();
+      });
+      archivo.value = '';
+    },
+  });
+  return h('div', { className: 'campo' }, h('label', { className: 'campo' }, h('span', {}, 'Cambiar la foto'), archivo), h('div', {}, quitar));
+}
+// Sube la foto pendiente. Cada foto es un archivo nuevo: la publicada no cambia hasta que se apruebe.
+async function subirFoto(datos, id) {
+  const pendiente = fotosNuevas.get(datos.foto);
+  if (!pendiente?.blob) return;
+  const ruta = `${s.tipo}/${id}/${crypto.randomUUID()}.jpg`;
+  const { error } = await nube.storage.from('fotos').upload(ruta, pendiente.blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+  if (error) throw error;
+  fotosNuevas.set(ruta, { url: pendiente.url });
+  datos.foto = ruta;
+}
+
 function control(c, d, cambia) {
+  if (c.tipo === 'foto') return controlFoto(d, cambia);
   const poner = (valor) => {
     if (valor === undefined) delete d[c.id];
     else d[c.id] = valor;
@@ -489,7 +595,7 @@ function control(c, d, cambia) {
       h('input', { type: 'checkbox', checked: (valor ?? []).includes(k), onchange: (ev) => { const resto = (d[c.id] ?? []).filter((x) => x !== k); poner(ev.target.checked ? [...resto, k] : resto); } }), t))));
   }
   if (c.tipo === 'si') {
-    return h('label', { className: 'opcion' }, h('input', { type: 'checkbox', checked: !!valor, onchange: (ev) => poner(ev.target.checked) }), c.texto);
+    return h('label', { className: 'opcion' }, h('input', { type: 'checkbox', checked: !!valor, onchange: (ev) => poner(ev.target.checked) }), h('span', {}, c.texto, c.nota && h('small', { className: 'nota bloque' }, c.nota)));
   }
   let campo;
   if (c.tipo === 'lista' || c.tipo === 'alimento') {
@@ -499,11 +605,11 @@ function control(c, d, cambia) {
     campo = h('select', { required: !c.opcional, onchange: (ev) => poner(ev.target.value || undefined) },
       !c.opcional && h('option', { value: '' }, 'Elige…'), Object.entries(opciones).map(([k, t]) => h('option', { value: k }, t)));
     campo.value = valor ?? '';
-  } else if (c.tipo === 'largo' || c.tipo === 'lineas') {
-    campo = h('textarea', { required: !c.opcional, rows: c.tipo === 'lineas' ? 7 : 3, value: c.tipo === 'lineas' ? (valor ?? []).join('\n') : valor ?? '',
+  } else if (['largo', 'lineas', 'texto'].includes(c.tipo)) {
+    campo = h('textarea', { required: !c.opcional, rows: { largo: 3, lineas: 7, texto: 24 }[c.tipo], value: c.tipo === 'lineas' ? (valor ?? []).join('\n') : valor ?? '',
       oninput: (ev) => poner(c.tipo === 'lineas' ? lineas(ev.target.value) : ev.target.value.trim() || undefined) });
   } else {
-    campo = h('input', { type: c.tipo === 'numero' ? 'number' : 'text', required: true, maxLength: 120, value: valor ?? '',
+    campo = h('input', { id: `campo-${c.id}`, type: c.tipo === 'numero' ? 'number' : 'text', required: !c.opcional, maxLength: c.opcional ? 300 : 120, value: valor ?? '',
       oninput: (ev) => poner(ev.target.value.trim() === '' ? undefined : c.tipo === 'numero' ? Number(ev.target.value) : ev.target.value.trim()) });
     if (c.tipo === 'numero') Object.assign(campo, { min: c.min, max: c.max, step: 1 });
   }
@@ -525,6 +631,8 @@ function formulario() {
     if (s.tipo === 'receta' && !e.datos.formas?.length) return avisar('Elige al menos una forma: BLW o triturado.');
     const datos = { ...e.datos };
     if (s.tipo === 'receta') datos.alergenos ??= [];
+    if (datos.foto && !datos.fotoOrigen) return avisar('Indica de quién es la foto.');
+    if (!datos.foto) delete datos.fotoOrigen;
     const id = e.id ?? aId(datos.nombre);
     if (!id) return avisar('El nombre necesita alguna letra.');
     if (!e.id && buscar(s.tipo, id)) return avisar('Ya hay una ficha con ese nombre. Búscala en la lista y corrígela.');
@@ -536,7 +644,12 @@ function formulario() {
       });
       if (sigue === null) return;
     }
-    const bien = await hacer(() => pedir(nube.rpc('contenido_guardar', { p_tipo: s.tipo, p_id: id, p_datos: datos, p_modificado: e.modificado })), 'Guardado como borrador');
+    const bien = await hacer(async () => {
+      await subirFoto(datos, id);
+      e.datos.foto = datos.foto; // si falla el guardado, al repetir no se sube otra vez
+      if (!datos.foto) delete e.datos.foto;
+      await pedir(nube.rpc('contenido_guardar', { p_tipo: s.tipo, p_id: id, p_datos: datos, p_modificado: e.modificado }));
+    }, 'Guardado como borrador');
     // Si falla, se queda el formulario con lo escrito.
     if (!bien) return;
     Object.assign(s, { elegido: id, edicion: null });
@@ -544,7 +657,7 @@ function formulario() {
   };
   return h('main', { className: 'detalle' },
     h('form', { className: 'pila', onsubmit: guardar },
-      h('h1', {}, e.id ? `Corregir «${e.original.nombre}»` : s.tipo === 'receta' ? 'Nueva receta' : 'Nuevo alimento'),
+      h('h1', {}, e.id ? `Corregir «${e.original.nombre}»` : TIPOS[s.tipo].nueva),
       h('p', { className: 'nota' }, 'Se guarda como borrador: lo publicado no cambia hasta que se apruebe.'),
       CAMPOS[s.tipo].map((c) => control(c, e.datos, refrescar)),
       h('div', { className: 'fila' }, h('button', { className: 'boton principal' }, 'Guardar borrador'),
