@@ -66,6 +66,7 @@ fieldset .fila { margin-top: 6px; }
 .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .cambios { width: 100%; border-collapse: collapse; font-size: 14px; }
 .cambios th, .cambios td { text-align: left; vertical-align: top; padding: 7px 8px 7px 0; border-top: 1px solid var(--linea); white-space: pre-line; overflow-wrap: anywhere; }
+.cambios tbody th { min-width: 92px; }
 .cambios thead th { border: 0; color: var(--gris); font-size: 12px; }
 .cambios .seguridad th { color: var(--rojo); }
 .historial { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
@@ -83,6 +84,14 @@ fieldset .fila { margin-top: 6px; }
 .pantalla .paso { display: flex; gap: 12px; }
 .pantalla .num { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--melocoton); color: var(--principal); font-weight: 800; font-size: 13px; display: grid; place-items: center; }
 .pantalla .forma { background: var(--blanco); border-radius: 16px; padding: 12px; }
+
+.pantalla h2 { font-size: 17px; margin-top: 4px; }
+.pantalla h3 { font-size: 15px; font-weight: 800; color: var(--principal); }
+.pantalla a { color: var(--principal); }
+.pantalla .hoja.alta > .foto { border-radius: 20px; height: 170px; }
+.pantalla .llamar { background: var(--principal); color: #fff; border-radius: 14px; padding: 13px; text-align: center; font-weight: 800; }
+.mini { width: 120px; height: 80px; object-fit: cover; border-radius: 10px; }
+.bloque { display: block; }
 
 dialog { border: 0; border-radius: 20px; padding: 24px; width: min(560px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; background: var(--fondo); color: inherit; }
 dialog::backdrop { background: rgb(58 46 42 / .45); }
